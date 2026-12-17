@@ -12,7 +12,7 @@ use 5.014;
 
 use Compost::Template::Constants qw(:all);
 
-our $VERSION = '0.6.1';
+our $VERSION = '0.7.0';
 
 my $PKG_SEQ = 0;
 

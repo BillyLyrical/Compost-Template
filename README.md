@@ -1,4 +1,4 @@
-# Compost::Template v0.6.1
+# Compost::Template v0.7.0
 
 A Perl templating engine. Originally written in 2005, updated and
 modernized for current Perl (5.14+).

@@ -9,7 +9,7 @@ use autodie;
 
 use Compost::Template::Misc;
 
-our $VERSION = '0.6.1';
+our $VERSION = '0.7.0';
 
 my %formats = (
 	uppercase  => \&_formatUppercase,

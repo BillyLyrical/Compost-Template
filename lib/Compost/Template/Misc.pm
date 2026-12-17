@@ -8,7 +8,7 @@ use autodie;
 use Path::Tiny;
 use File::Spec;
 
-our $VERSION = '0.6.1';
+our $VERSION = '0.7.0';
 
 # -----------------------------------------
 # utility subs

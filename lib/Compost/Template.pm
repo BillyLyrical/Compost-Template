@@ -11,7 +11,7 @@ use Path::Tiny;
 use Compost::Template::Misc;
 use Compost::Template::Constants qw(:all);
 
-our $VERSION = '0.6.1';
+our $VERSION = '0.7.0';
 
 use constant {
 	DELIMITER => "\0\n",

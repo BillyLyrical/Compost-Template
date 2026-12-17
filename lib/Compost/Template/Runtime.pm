@@ -12,7 +12,7 @@ use autodie;
 use Compost::Template::Constants qw(:all);
 use Compost::Template::Misc;
 
-our $VERSION = '0.6.1';
+our $VERSION = '0.7.0';
 
 # keep in sync with Compost::Template::Parser
 # Index = opcode value (see Constants.pm)
