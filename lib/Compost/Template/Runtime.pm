@@ -12,7 +12,7 @@ use autodie;
 use Compost::Template::Constants qw(:all);
 use Compost::Template::Misc;
 
-our $VERSION = '0.6.0';
+our $VERSION = '0.6.1';
 
 # keep in sync with Compost::Template::Parser
 # Index = opcode value (see Constants.pm)
@@ -675,19 +675,16 @@ sub _get_var {
 			last unless ref $tmpref;
 			my $type = ref $tmpref;
 			if ( $type =~ $RE_ARRAY_REF ) {
-				die "Attempting to access an array with '$p' " . _linenum( $s, $s->{arg}[0] )
-				 unless ( $p =~ $RE_NUMERIC );
-				die "'$p' out of bounds in array '\$$name' " . _linenum( $s, $s->{arg}[0] )
-				 unless ( $p < scalar @{ $tmpref } );
+				return undef
+				 unless ( $p =~ $RE_NUMERIC and $p < scalar @{ $tmpref } );
 				$tmpref = $tmpref->[$p];
 			}
 			elsif ( $type =~ m/HASH/ ) {
-				die "Deep link '$p' in '\$$name' does not exist " . _linenum( $s, $s->{arg}[0] )
-				 unless exists $tmpref->{$p};
+				return undef unless exists $tmpref->{$p};
 				$tmpref = $tmpref->{$p};
 			}
 			else {
-				die "No handler for '$p' in $type '\$$name' " . _linenum( $s, $s->{arg}[0] );
+				return undef;
 			}
 		}
 		return $tmpref;
@@ -710,21 +707,18 @@ sub _get_var {
 		if ( ref $tmpref ) {
 			my $type = ref $tmpref;
 			if ( $type =~ $RE_ARRAY_REF ) {
-				die "Attempting to access an array with '$p' " . _linenum( $s, $s->{arg}[0] )
-				 unless ( $p =~ $RE_NUMERIC );
-				die "'$p' out of bounds in array '\$$name' " . _linenum( $s, $s->{arg}[0] )
-				 unless ( $p < scalar @{ $tmpref } );
+				return undef
+				 unless ( $p =~ $RE_NUMERIC and $p < scalar @{ $tmpref } );
 				$tmpref = $tmpref->[$p];
 				next;
 			}
 			elsif ( $type =~ m/HASH/ ) {
-				die "Deep link '$p' in '\$$name' does not exist " . _linenum( $s, $s->{arg}[0] )
-				 unless exists $tmpref->{$p};
+				return undef unless exists $tmpref->{$p};
 				$tmpref = $tmpref->{$p};
 				next;
 			}
 			else {
-				die "No handler for '$p' in $type '\$$name' " . _linenum( $s, $s->{arg}[0] );
+				return undef;
 			}
 		}
 		else {

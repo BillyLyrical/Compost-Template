@@ -75,6 +75,10 @@ Variable paths are pre-compiled at parse time. The parser splits
 in the bytecode (Runtime.pm:510-548). At runtime, _get_var walks
 the parts array without splitting or regex work.
 
+A missing key anywhere in the path resolves to undef (not an error).
+if/unless/when tests treat that as false. Output applies
+die_on_bad_params / -shrug as usual.
+
 Three scopes:
   - local ($var):   current scope (changes inside loops)
   - global ($.var):  reference to $self->{_PARAMS}

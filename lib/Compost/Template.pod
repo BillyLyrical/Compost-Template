@@ -41,6 +41,7 @@ Compost::Template - Simple Templating
  Conditionals
  <% if $x %> ... <% /if %>
  <% if $x = 3 %> ... <% elsif $x = 4 %> ... <% else %> ...  <% /if %>
+ <% if $user.name %> ... <% /if %>
  <% unless $x = 3 %> ... <% else %> ... <% /unless %>
  <% switch $x %> <% when 4 %> ... <% when 5 %> ... <% /switch %>
 
@@ -529,6 +530,9 @@ Conditional testing can use equals ( '==' or '=' ), not equals ( '!=' ),
 greater than ( '>' ), greater than or equals ( '>=' ),
 less than ( '<' ), less than or equals ( '<=' ).
 
+Tests accept dotted paths: <% if $user.name %>, <% if $user.id = 3 %>.
+A missing key anywhere in the path is false, not an error.
+
 'when', 'elseif' and 'else' don't use end tags.
 
 =item if
@@ -599,6 +603,12 @@ the unless block will run if the loop has zero rows.
   <% if $foo = 42 %>
     ...
   <% /if %>
+
+The variable may be a dotted path.  A missing key in the path
+counts as false (or as an unequal comparison):
+
+  <% if $user.name %> ... <% /if %>
+  <% if $user.address.city = 'Wellington' %> ... <% /if %>
 
 =item else
 
@@ -996,7 +1006,8 @@ These new() options are available...
 By default an error will be thrown if an undefined variable is called in a template
 
 Setting die_on_bad_params => 0, will allow the template to ignore that
-error and keep going.
+error and keep going.  A missing key in a dotted path ($user.name)
+counts as undefined at every level.
 
 =item no_includes
 

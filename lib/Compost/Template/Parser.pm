@@ -10,7 +10,7 @@ use autodie;
 use Compost::Template::Constants qw(:all);
 use Compost::Template::Misc;
 
-our $VERSION = '0.6.0';
+our $VERSION = '0.6.1';
 
 package Compost::Template;
 
@@ -891,6 +891,10 @@ sub _doMacro {
 # ===================================================================
 
 # -------------------------
+# -------------------------
+# variable name in a test: $foo or $foo.bar.baz (dots allowed)
+my $RE_TEST_VAR = qr/^\$\w+(?:\.\w+)*$/;
+
 sub _get_test {
 	my $bs = shift;
 
@@ -906,7 +910,7 @@ sub _get_test {
 		}
 
 		die "Unknown variable name '$var' in '$bs->{chunk}' " . _debug( $bs )
-		 unless ( $var =~ m/^\$\b\w+$/ );
+		 unless ( $var =~ $RE_TEST_VAR );
 		return ( TEST_DEFINED, $var );
 	}
 
@@ -940,6 +944,11 @@ sub _get_test {
 		if ( $var2 =~ m/^\'(.*?)\'$/ ) { # single quoted
 			$var2 = $1;
 		}
+
+		die "Unknown variable name '$var1' in '$bs->{chunk}' " . _debug( $bs )
+		 if ( $var1 =~ m/^\$/ and $var1 !~ $RE_TEST_VAR );
+		die "Unknown variable name '$var2' in '$bs->{chunk}' " . _debug( $bs )
+		 if ( $var2 =~ m/^\$/ and $var2 !~ $RE_TEST_VAR );
 
 		push @params, ( $var1, $var2 );
 		return @params;

@@ -1,4 +1,4 @@
-# Compost::Template v0.6.0
+# Compost::Template v0.6.1
 
 A Perl templating engine. Originally written in 2005, updated and
 modernized for current Perl (5.14+).
@@ -34,7 +34,7 @@ cached and reused across requests without re-parsing.
 
 ## Features
 
-- `<% if %>` / `<% elsif %>` / `<% else %>` / `<% unless %>`
+- `<% if %>` / `<% elsif %>` / `<% else %>` / `<% unless %>` (dotted paths like `<% if $user.name %>`; missing keys are false)
 - `<% loop $list %>` with `__count__`, `__index__`, `__total__`, `__first__`, `__last__`, `__inner__`, `__outer__`, `__even__`, `__odd__`
 - `<% random $list %>` picks a random item from a list
 - `<% dice 2d6+1 %>` rolls dice (`NdS+/-M`) or letter dice (`NdB`, `NdX`, `ndx`, `NdA`, `nda`)

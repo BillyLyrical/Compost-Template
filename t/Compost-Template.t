@@ -4,7 +4,7 @@
 #########################
 use lib 'lib/';
 
-use Test::More tests => 120;
+use Test::More tests => 133;
 BEGIN {
     use_ok('Compost::Template');
     use_ok('Compost::Template::Runtime');
@@ -742,6 +742,70 @@ $template = Compost::Template->new(
 );
 $reply = $template->param( items => [ { name => 'only' } ] )->run();
 is( $reply, 'name=only anon=yes', 'random hash item sets $_' );
+
+# dotted-path conditionals
+$template = Compost::Template->new(
+    template => '<% if $user.name %>Y<% else %>N<% /if %>',
+);
+$reply = $template->param( user => { name => 'Ada' } )->run();
+is( $reply, 'Y', 'dotted if - key present' );
+$reply = $template->param( user => {} )->run();
+is( $reply, 'N', 'dotted if - missing leaf is false' );
+$reply = $template->param( other => 1 )->run();
+is( $reply, 'N', 'dotted if - missing root is false' );
+
+$template = Compost::Template->new(
+    template => '<% if $user.address.city %>Y<% else %>N<% /if %>',
+);
+$reply = $template->param( user => { name => 'x' } )->run();
+is( $reply, 'N', 'dotted if - missing middle is false' );
+$reply = $template->param( user => { address => { city => 'Z' } } )->run();
+is( $reply, 'Y', 'dotted if - deep path present' );
+
+$template = Compost::Template->new(
+    template => '<% unless $user.name %>N<% else %>Y<% /unless %>',
+);
+$reply = $template->param( user => {} )->run();
+is( $reply, 'N', 'dotted unless - missing leaf' );
+
+$template = Compost::Template->new(
+    template => '<% if $user.id = 3 %>Y<% else %>N<% /if %>',
+);
+$reply = $template->param( user => { id => 3 } )->run();
+is( $reply, 'Y', 'dotted if compare - equal' );
+$reply = $template->param( user => { id => 4 } )->run();
+is( $reply, 'N', 'dotted if compare - not equal' );
+
+$template = Compost::Template->new(
+    template => '<% if $user.id = $post.user_id %>Y<% else %>N<% /if %>',
+);
+$reply = $template->param( user => { id => 7 }, post => { user_id => 7 } )->run();
+is( $reply, 'Y', 'dotted if compare - both sides dotted' );
+
+$template = Compost::Template->new(
+    template => q{<% switch $user.role %><% when admin %>A<% when user %>U<% else %>B<% /switch %>},
+);
+$reply = $template->param( user => { role => 'admin' } )->run();
+is( $reply, 'A', 'dotted switch - when match' );
+$reply = $template->param( user => { role => 'nope' } )->run();
+is( $reply, 'B', 'dotted switch - else' );
+
+# missing deep link is undef, not a die (die_on_bad_params policy)
+$template = Compost::Template->new(
+    template   => '[<% $user.name %>]',
+    params     => { user => {} },
+    die_on_bad_params => 0,
+);
+is( $template->run, '[]', 'output - missing leaf, die_on_bad_params 0' );
+
+eval {
+    Compost::Template->new(
+        template   => '[<% $user.name %>]',
+        params     => { user => {} },
+        die_on_bad_params => 1,
+    )->run;
+};
+like( $@, qr/undefined var '\$user\.name'/, 'output - missing leaf, die_on_bad_params 1' );
 
 # clear the chache again
 unlink <./t/cache/*>;
