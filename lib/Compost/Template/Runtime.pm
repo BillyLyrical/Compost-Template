@@ -768,6 +768,15 @@ sub _gen_loc {
 }
 
 # -------------------------
+# missing simple var: '' under die_on_bad_params => 0, else die like _opVar
+sub _gen_missing {
+	my ( $self, $name, $db ) = @_;
+
+	return '' if ( $self->{CONFIG}{die_on_bad_params} // 1 ) == 0;
+	die "Error: undefined var '$name' " . _linenum( { self => $self }, $db );
+}
+
+# -------------------------
 # OP_VAR - returns '' when the var is missing and the policy is shrug
 sub _gen_var {
 	my ( $self, $pa, $scope_stack, $db, @payload ) = @_;
