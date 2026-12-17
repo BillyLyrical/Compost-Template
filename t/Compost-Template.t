@@ -4,7 +4,7 @@
 #########################
 use lib 'lib/';
 
-use Test::More tests => 146;
+use Test::More tests => 154;
 BEGIN {
     use_ok('Compost::Template');
     use_ok('Compost::Template::Runtime');
@@ -920,6 +920,85 @@ SKIP: {
         remake   => 1,
     );
     is( $if2->run, 'Includes works!', 'invalidate - remake after touch' );
+}
+
+# ------------------------------------------------
+# Phase 4: error parity - #line directives, failed-source dump, messages
+
+# generated source carries column-0 #line directives (runtime die mapping)
+SKIP: {
+    skip 'generated-source #line is a perl-backend feature', 1
+        unless ( $ENV{COMPILER} // 'bytecode' ) eq 'perl';
+
+    require Compost::Template::CodeGen;
+    my $gt = Compost::Template->new(
+        template => "Hi <% \$name %>",
+        filename => 'demo.tmpl',
+        compiler => 'perl',
+    );
+    my ( undef, $src ) = Compost::Template::CodeGen->generate( $gt );
+    like( $src, qr/^#line 1 "demo\.tmpl"$/m,
+        'generated source has column-0 #line directive' );
+}
+
+# runtime error messages carry template file:line on both backends
+{
+    my %errs;
+    for my $compiler (qw(bytecode perl)) {
+        eval {
+            my $t = Compost::Template->new(
+                template => 'Hi <% $nope %>',
+                filename => 'errors.tmpl',
+                compiler => $compiler,
+            );
+            $t->run();
+        };
+        $errs{$compiler} = $@;
+    }
+    like( $errs{bytecode}, qr/undefined var '\$nope'\s+at errors\.tmpl:1/,
+        'error message file:line (bytecode)' );
+    like( $errs{perl}, qr/undefined var '\$nope'\s+at errors\.tmpl:1/,
+        'error message file:line (perl)' );
+    is( $errs{perl}, $errs{bytecode},
+        'error messages identical across backends' );
+}
+
+{
+    my %errs;
+    for my $compiler (qw(bytecode perl)) {
+        eval {
+            my $t = Compost::Template->new(
+                template => '<% loop $l %><% $_ %><% /loop %>',
+                filename => 'errors.tmpl',
+                compiler => $compiler,
+            );
+            $t->param( l => 'notarray' )->run();
+        };
+        $errs{$compiler} = $@;
+    }
+    like( $errs{bytecode}, qr/is not an ARRAY ref\s+at errors\.tmpl:1/,
+        'loop list error file:line (bytecode)' );
+    is( $errs{perl}, $errs{bytecode},
+        'loop list error identical across backends' );
+}
+
+# failed-source dump: beside the cache file only; no cache means no dump file
+SKIP: {
+    skip 'failed-source dump is a perl-backend feature', 2
+        unless ( $ENV{COMPILER} // 'bytecode' ) eq 'perl';
+
+    require Compost::Template::CodeGen;
+
+    my $nocache = Compost::Template->new( template => 'x', compiler => 'perl' );
+    my $p1 = Compost::Template::CodeGen::_dump_failed( $nocache, "SRC1\n" );
+    ok( !defined $p1, 'failed-source dump skipped without a cache path' );
+
+    my $withcache = Compost::Template->new( template => 'x', compiler => 'perl' );
+    $withcache->{CONFIG}{cache} = './t/cache/err.cache';
+    my $p2 = Compost::Template::CodeGen::_dump_failed( $withcache, "SRC2\n" );
+    is( $p2, './t/cache/err.cache.failed.pl',
+        'failed-source dump goes beside the cache file' );
+    unlink $p2 if defined $p2 and -e $p2;
 }
 
 # clear the chache again

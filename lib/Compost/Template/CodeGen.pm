@@ -87,7 +87,7 @@ sub generate {
 # compile( $template ) -> $pkg
 #
 # Evals the generated source and returns the package name.
-# On failure the source is dumped next to the cache (or tmpdir) for debugging.
+# On failure the source is dumped beside the cache file for debugging.
 sub compile {
 	my ( $class, $t ) = @_;
 
@@ -96,7 +96,7 @@ sub compile {
 	if ( $@ or not $ok ) {
 		my $err = $@ || 'generated source did not return true';
 		my $path = _dump_failed( $t, $src );
-		die "Compost::Template::CodeGen failed ($err) - source written to $path\n";
+		die _fail_message( $err, $path );
 	}
 	return $pkg;
 }
@@ -200,7 +200,16 @@ sub _emit_range {
 
 	my $flush = sub {
 		return unless @parts;
-		_line( $st, $parts[0][0] );
+		# prefer the first instruction with a real template line (DATA is [0:0])
+		my $best = $parts[0][0];
+		for my $p ( @parts ) {
+			my $db = $p->[0][0] // '';
+			if ( $db =~ m/^\[\d+:(\d+)\]$/ and $1 > 0 ) {
+				$best = $p->[0];
+				last;
+			}
+		}
+		_line( $st, $best );
 		_say( $st, "\$out .= " . join( ' . ', map { $_->[1] } @parts ) . ';' );
 		@parts = ();
 	};
@@ -759,7 +768,8 @@ sub _say {
 	push @{ $st->{code} }, ( '    ' x $st->{indent} ) . $line;
 }
 
-# a plain comment showing the template source line
+# a Perl #line directive mapping generated code to the template source.
+# Must be column 0 or Perl will not apply it to runtime dies.
 sub _line {
 	my ( $st, $ins ) = @_;
 	return if $st->{noline};
@@ -767,7 +777,7 @@ sub _line {
 	my $f  = '';
 	my $l  = 0;
 	if ( $db =~ m/^\[(\d+)\:(\d+)\]$/ ) {
-		$l = $2;
+		$l = $2 || 1;   # DATA ops carry [0:0]; first template line is 1
 		my $t = $st->{t};
 		if ( exists $t->{_INCLUDE_FILES} and defined $t->{_INCLUDE_FILES}[$1] ) {
 			$f = $t->{_INCLUDE_FILES}[$1];
@@ -776,32 +786,44 @@ sub _line {
 			$f = $t->{CONFIG}{filename};
 		}
 	}
+	else {
+		$l = 1;
+	}
 	$f = '(template)' unless length $f;
-	_say( $st, "# line $l \"$f\"" );
+	$f =~ s/"/'/g;    # directive filename cannot hold quotes
+	push @{ $st->{code} }, "#line $l \"$f\"";
 }
 
 # -------------------------
+# write generated source beside the cache when eval fails.
+# Returns the dump path, or undef when there is no cache path.
 sub _dump_failed {
 	my ( $t, $src ) = @_;
 
-	my $path;
+	return undef unless defined $t->{CONFIG}{cache} and length $t->{CONFIG}{cache};
+
+	my $path = $t->{CONFIG}{cache} . '.failed.pl';
 	eval {
-		if ( defined $t->{CONFIG}{cache} and length $t->{CONFIG}{cache} ) {
-			$path = $t->{CONFIG}{cache} . '.failed.pl';
-		}
-		else {
-			require File::Spec;
-			$path = File::Spec->catfile( File::Spec->tmpdir,
-				'compost-codegen-failed-' . $$ . '.pl' );
-		}
 		open my $fh, '>', $path or die $!;
 		print {$fh} $src;
 		close $fh;
 		1;
 	} or do {
-		$path = '(could not write source: ' . ( $@ || 'unknown' ) . ')';
+		return '(could not write source: ' . ( $@ || 'unknown' ) . ')';
 	};
 	return $path;
+}
+
+# -------------------------
+# die text for a failed eval; mention the dump only when we wrote one
+sub _fail_message {
+	my ( $err, $path ) = @_;
+
+	$err =~ s/\s+\z//;
+	if ( defined $path ) {
+		return "Compost::Template::CodeGen failed ($err) - source written to $path\n";
+	}
+	return "Compost::Template::CodeGen failed ($err)\n";
 }
 
 1;

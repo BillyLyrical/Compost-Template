@@ -332,7 +332,7 @@ sub _compile_perl {
 	if ( $@ or not $ok ) {
 		my $err = $@ || 'generated source did not return true';
 		my $path = Compost::Template::CodeGen::_dump_failed( $s, $src );
-		die "Compost::Template::CodeGen failed ($err) - source written to $path\n";
+		die Compost::Template::CodeGen::_fail_message( $err, $path );
 	}
 	{
 		no strict 'refs';
