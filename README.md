@@ -3,15 +3,18 @@
 A Perl templating engine. Originally written in 2005, updated and
 modernized for current Perl (5.14+).
 
-Templates are compiled to a simple bytecode format for fast interpretation.
-Useful for web templating, text generation, or any job that benefits from
-a clean template syntax.
+Templates are compiled to a simple bytecode format, then either
+interpreted or compiled again to a Perl sub (the default). Useful for
+web templating, text generation, or any job that benefits from a clean
+template syntax.
 
 ## Overview
 
-Compost::Template is a pre-compiled bytecode template engine for Perl.
+Compost::Template is a pre-compiled template engine for Perl.
 Templates are compiled to a flat instruction array, cached to disk,
-and interpreted at runtime. The design prioritizes three things:
+and run at runtime. By default that array is compiled to Perl
+(`compiler => 'perl'`); `compiler => 'bytecode'` keeps the interpreter.
+The design prioritizes three things:
 
 | | |
 |---|---|
@@ -26,7 +29,7 @@ Template Text → [Parser.pm] → Bytecode Array
                                      ↓
                                  [Cache] ← serialize to disk
                                      ↓
-Output String ← [Runtime.pm] ← Bytecode Array
+Output String ← [Perl sub or Runtime.pm] ← Bytecode Array
 ```
 
 These phases are completely separated. A compiled template can be
@@ -52,7 +55,7 @@ cached and reused across requests without re-parsing.
 - `<% $__line__ %>` / `<% $__file__ %>` / `<% $__time__ %>` / `<% $__user__ %>` / `<% $__version__ %>`
 - Whitespace control with `+%>` and `-%>`
 - Template includes with recursion protection
-- Compiled bytecode cache for performance
+- Compiled cache for performance (Perl sub by default, or bytecode)
 - Line-number error reporting
 - HTML and URL escaping
 - Format names and unclosed blocks checked at compile time

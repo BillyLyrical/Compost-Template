@@ -879,7 +879,7 @@ is( $mt1->run, 'Hi Bob', 'cache - macro first run' );
 # compiled cache format (perl backend only)
 SKIP: {
     skip 'compiled cache format is a perl-backend feature', 4
-        unless ( $ENV{COMPILER} // 'bytecode' ) eq 'perl';
+        unless ( $ENV{COMPILER} // 'perl' ) eq 'perl';
 
     my $cfile = './t/cache/template2.cache';
     ok( -e $cfile, 'compiled cache file exists' );
@@ -928,7 +928,7 @@ SKIP: {
 # generated source carries column-0 #line directives (runtime die mapping)
 SKIP: {
     skip 'generated-source #line is a perl-backend feature', 1
-        unless ( $ENV{COMPILER} // 'bytecode' ) eq 'perl';
+        unless ( $ENV{COMPILER} // 'perl' ) eq 'perl';
 
     require Compost::Template::CodeGen;
     my $gt = Compost::Template->new(
@@ -985,7 +985,7 @@ SKIP: {
 # failed-source dump: beside the cache file only; no cache means no dump file
 SKIP: {
     skip 'failed-source dump is a perl-backend feature', 2
-        unless ( $ENV{COMPILER} // 'bytecode' ) eq 'perl';
+        unless ( $ENV{COMPILER} // 'perl' ) eq 'perl';
 
     require Compost::Template::CodeGen;
 

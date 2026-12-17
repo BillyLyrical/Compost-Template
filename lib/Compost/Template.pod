@@ -1037,12 +1037,12 @@ are enabled.  Setting allow_dump => 0 bans them at parse time.
 
 =item compiler
 
-Which backend runs the template.  'bytecode' (the default) walks the
-parsed instruction list at run time.  'perl' compiles that list to a
-Perl subroutine and calls it.  Both backends produce the same output.
+Which backend runs the template.  'perl' (the default) compiles the
+parsed instruction list to a Perl subroutine and calls it.  'bytecode'
+walks that list at run time.  Both backends produce the same output.
 
   my $t = Compost::Template->new(
-      compiler => 'perl',
+      compiler => 'bytecode',
       template => 'Hello <% $name %>',
   );
 

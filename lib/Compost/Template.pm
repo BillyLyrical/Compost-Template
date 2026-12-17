@@ -30,7 +30,7 @@ my %COMPILED;
 sub new {
 	my ( $class, %opt ) = @_;
 
-	my $compiler = $opt{compiler} // $ENV{COMPILER} // 'bytecode';
+	my $compiler = $opt{compiler} // $ENV{COMPILER} // 'perl';
 	die "Invalid compiler '$compiler' (expected 'perl' or 'bytecode')"
 	 unless ( $compiler eq 'perl' or $compiler eq 'bytecode' );
 

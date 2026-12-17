@@ -4,9 +4,11 @@ Compost::Template Runtime Engine
 Overview
 --------
 
-Compost::Template is a pre-compiled bytecode template engine for Perl.
+Compost::Template is a pre-compiled template engine for Perl.
 Templates are compiled to a flat instruction array, cached to disk,
-and interpreted at runtime. The design prioritizes three things:
+and run at runtime. By default that array is compiled to a Perl sub
+(compiler => 'perl'); compiler => 'bytecode' keeps the interpreter.
+The design prioritizes three things:
 
   Speed    - compile once, run many; no parsing at runtime
   Safety   - sandboxed execution; no arbitrary Perl in templates
@@ -18,7 +20,7 @@ The engine has two phases:
                                        ↓
                                    [Cache] ← serialize to disk
                                        ↓
-  Output String ← [Runtime.pm] ← Bytecode Array
+  Output String ← [Perl sub or Runtime.pm] ← Bytecode Array
 
 These phases are completely separated. A compiled template can be
 cached and reused across requests without re-parsing.
