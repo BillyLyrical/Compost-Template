@@ -4,7 +4,7 @@
 #########################
 use lib 'lib/';
 
-use Test::More tests => 116;
+use Test::More tests => 120;
 BEGIN {
     use_ok('Compost::Template');
     use_ok('Compost::Template::Runtime');
@@ -177,6 +177,14 @@ $reply = $template->param(
 	]
 )->run();
 is( $reply, 'Map works OK',    'map deep' );
+
+# map is HASH-only; arrays use loop
+eval {
+    Compost::Template->new(
+        template => '<% map $list %><% $x %><% /map %>',
+    )->param( list => [ { x => 1 } ] )->run();
+};
+like( $@, qr/is not a HASH ref \(use loop for arrays\)/, 'map rejects arrays' );
 
 # ------------------------------------------------
 # test random
@@ -621,6 +629,30 @@ $template = Compost::Template->new(
 );
 $reply = $template->param( x => [ 10, 20 ] )->run();
 is( $reply, "[10,20]", 'filter - dump indent 0' );
+
+# allow_dump => 0 bans dump at parse time
+eval {
+    Compost::Template->new(
+        template      => '<% $x | dump %>',
+        allow_dump    => 0,
+    );
+};
+like( $@, qr/Format 'dump' is disabled/, 'allow_dump - filter banned' );
+
+eval {
+    Compost::Template->new(
+        template      => '<% format dump %><% $x %><% /format %>',
+        allow_dump    => 0,
+    );
+};
+like( $@, qr/Format 'dump' is disabled/, 'allow_dump - format block banned' );
+
+$template = Compost::Template->new(
+    template   => '<% $x | upper %>',
+    allow_dump => 0,
+);
+$reply = $template->param( x => 'ok' )->run();
+is( $reply, 'OK', 'allow_dump - other filters still work' );
 
 # ------------------------------------------------
 # test scope chains

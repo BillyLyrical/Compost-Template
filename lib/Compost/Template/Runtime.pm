@@ -61,7 +61,6 @@ my $DEBUG = 0;
 # Compiled regexes
 my $RE_GLOBAL_OPT = qr/^-global$/;
 my $RE_ARRAY_REF  = qr/ARRAY/;
-my $RE_HASH_ARRAY = qr/HASH|ARRAY/;
 my $RE_NUMERIC    = qr/^\d+$/;
 
 # -------------------------------------------------------------------
@@ -446,8 +445,8 @@ sub _blockMap {
 
 	my $global = ( $#{ $s->{arg} } > 4 and $s->{arg}[5] == GLOBAL_VAR ) ? 1 : 0;
 	my $var = _get_var( $s, $s->{arg}[4], $global );
-	die "$s->{arg}[4] = '$var' and is not an HASH ref nor a ARRAY ref " . _linenum( $s, $s->{arg}[0] )
-	 if ( not ref $var or ref $var !~ $RE_HASH_ARRAY );
+	die "$s->{arg}[4] is not a HASH ref (use loop for arrays) " . _linenum( $s, $s->{arg}[0] )
+	 if ( not ref $var or ref $var ne 'HASH' );
 
 	my ( $ret, $jump )
 	 = $s->{self}->_process_commands( $s->{stack}, $var, $s->{cursor} + 1 );

@@ -803,6 +803,9 @@ that hash, and '$_' is the original hash ref (useful for call).
 Magic vars (__count__ etc) are written on the loop scope only,
 not onto your data.
 
+'__anon__' is a reserved key on the loop scope (it holds the value
+that '$_' returns). Do not use it as a data key.
+
   ie..
 	Code: items => [ { name => 'A', children => [...] } ]
 
@@ -841,11 +844,12 @@ concatenate the results. Modifiers (+/-) are only allowed on numeric dice.
 
 =item map
 
- <% map $users.list %>     - must be a hash ref
-   <% $id %> : <% $name %> - $id = $users.list.$__count__.id
+ <% map $user %>
+   <% $name %> <% $email %>
+ <% /map %>
 
-'map' is sort of the hash version of 'loop',
-it moves namespace from the root of global namespace.
+'map' switches scope into a hash ref so its keys become bare
+variables.  It does not iterate - use 'loop' for arrays.
 
 =item printf
 
@@ -887,6 +891,7 @@ Currently implemented format types are
 
 'dump' is meant for debugging template data. It uses Terse and
 Sortkeys, and is also available as a filter: <% $var | dump %>.
+It can be turned off per template with allow_dump => 0.
 The block form works on text, so the filter form is usually what
 you want for structures.
 
@@ -1013,6 +1018,11 @@ Setting allow_absolute_path => 1, allows them to be 'include'd.
 By default only relative paths can be included in a template.
 
 Setting allow_relative_path => 0, turns off this behaviour.
+
+=item allow_dump
+
+By default the 'dump' format and filter (Data::Dumper of a value)
+are enabled.  Setting allow_dump => 0 bans them at parse time.
 
 =item cache
 

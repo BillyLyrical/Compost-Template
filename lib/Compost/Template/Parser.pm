@@ -304,6 +304,18 @@ sub _tidy_jump {
 }
 
 # -------------------------
+# dump is gated per-template; Format %formats is package-global so
+# the check must be parse time, not at Format registration.
+sub _check_format_allowed {
+	my ( $gs, $name, $bs ) = @_;
+
+	return unless ( $name eq 'dump' );
+	return if ( $gs->{self}{CONFIG}{allow_dump} // 1 );
+
+	die "Format 'dump' is disabled (allow_dump) in '$bs->{chunk}' " . _debug( $bs );
+}
+
+# -------------------------
 # insert variable
 sub _doVar {
 	my ( $gs, $bs ) = @_;
@@ -345,6 +357,10 @@ sub _doVar {
 	# Add filters if present
 	my @filters = @{ $bs->{filters} // [] };
 	if ( @filters ) {
+		for my $filter ( @filters ) {
+			my ( $fname ) = split ' ', $filter;
+			_check_format_allowed( $gs, $fname, $bs );
+		}
 		# Use 256 as sentinel to separate options from filters
 		push @param, 256, scalar @filters, @filters;
 	}
@@ -643,6 +659,8 @@ sub _doFormat {
 	require Compost::Template::Format;
 	die "'$format' is not a known format " . _debug( $bs )
 	 unless ( Compost::Template::Format->isKnown( $format ) );
+
+	_check_format_allowed( $gs, $format, $bs );
 
 	my $start = _push_stack( $gs, $bs->{debug}, OP_STARTBLOCK, 'JUMP_END', BLOCK_FORMAT, $format, @{ $bs->{arg} } );
 	my $newbs = _process_tokens( $gs );
@@ -1022,7 +1040,7 @@ sub _dump {
 	push @buf, OP_CONFIG . ",filename,$s->{CONFIG}{filename}";
 
 	for ( qw{ no_includes die_on_bad_params remake max_depth
-	 allow_absolute_path allow_relative_path } ) {
+	 allow_absolute_path allow_relative_path allow_dump } ) {
 		push @buf, OP_CONFIG . ",config,$_,$s->{CONFIG}{$_}";
 	}
 

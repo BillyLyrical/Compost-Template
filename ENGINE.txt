@@ -55,7 +55,7 @@ Block types (payload of OP_STARTBLOCK):
   BLOCK_NOTIF    (0)  - inverse conditional: unless
   BLOCK_ELSE     (2)  - else clause
   BLOCK_LOOP     (3)  - iterate over an array
-  BLOCK_MAP      (6)  - context switch into a hash/array ref
+  BLOCK_MAP      (6)  - context switch into a hash ref
   BLOCK_FORMAT   (7)  - apply a named text transformation
   BLOCK_STATE    (8)  - regex-match against a state string
   BLOCK_RANDOM   (9)  - pick a random item from a list
@@ -81,7 +81,8 @@ Three scopes:
   - parent ($..var): one level up via scope_stack
 
 The -global flag is a legacy alias for $.var.
-Anonymous array items use $_ which resolves to pa->{__anon__}.
+Anonymous array items use $_ which resolves to pa->{__anon__}
+(__anon__ is a reserved scope key).
 
 ### Magic Variables
 

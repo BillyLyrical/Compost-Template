@@ -34,6 +34,7 @@ sub new {
 		allow_absolute_path => 0,
 		allow_relative_path => 1,
 		no_includes         => 0,
+		allow_dump          => 1,
 	} }, ref $class || $class );
 	map { $self->{CONFIG}{$_} = $opt{$_} } keys %opt;
 

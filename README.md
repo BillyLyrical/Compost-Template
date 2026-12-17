@@ -39,7 +39,7 @@ cached and reused across requests without re-parsing.
 - `<% random $list %>` picks a random item from a list
 - `<% dice 2d6+1 %>` rolls dice (`NdS+/-M`) or letter dice (`NdB`, `NdX`, `ndx`, `NdA`, `nda`)
 - `<% switch %>` / `<% when %>`
-- `<% map $hash %>` over hashes or arrays
+- `<% map $hash %>` context-switch into a hash node
 - `<% printf "%08d" $var %>` for padding and formatting
 - `<% format upper %>` / `ucfirst` / `lcfirst` / `capitalize` / `reverse` / `repeat` / `center` / `slugify` / `strip_tags` / `truncate_words` / `truncate` / `trim` / `wordwrap` / `text2html`
 - `<% $var | filter %>` pipe syntax for chaining filters (including `| dump` for Data::Dumper)
