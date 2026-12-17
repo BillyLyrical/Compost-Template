@@ -26,7 +26,7 @@ our %EXPORT_TAGS = (
 );
 
 use constant {
-	CACHE_VERSION  => 2,
+	CACHE_VERSION  => 3,
 
 	OP_CONFIG      => 0,
 	OP_DATA        => 1,

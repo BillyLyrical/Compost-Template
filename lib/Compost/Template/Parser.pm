@@ -1065,6 +1065,29 @@ sub _dump {
 		push @buf, join ',', @$f;
 	}
 
+	# Macros: M,name,nparams,ninstrs,p1,...,pn + ninstrs instruction lines
+	for my $name ( sort keys %{ $s->{_MACROS} || {} } ) {
+		my $macro  = $s->{_MACROS}{$name};
+		my $params = $macro->{params} || [];
+		my $body   = $macro->{body}   || [];
+		push @buf, join( ',', 'M', $name, scalar @$params, scalar @$body, @$params );
+		push @buf, join( ',', @$_ ) for @$body;
+	}
+
+	# Block bodies: B,name,ninstrs + instruction lines
+	for my $name ( sort keys %{ $s->{_BLOCK_BODIES} || {} } ) {
+		my $body = $s->{_BLOCK_BODIES}{$name} || [];
+		push @buf, join( ',', 'B', $name, scalar @$body );
+		push @buf, join( ',', @$_ ) for @$body;
+	}
+
+	# Parent block bodies: P,name,ninstrs + instruction lines
+	for my $name ( sort keys %{ $s->{_PARENT_BLOCK_BODIES} || {} } ) {
+		my $body = $s->{_PARENT_BLOCK_BODIES}{$name} || [];
+		push @buf, join( ',', 'P', $name, scalar @$body );
+		push @buf, join( ',', @$_ ) for @$body;
+	}
+
 	my $cache_path = Compost::Template::Misc::safe_file( $s->{CONFIG}{cache} );
 	open( my $fh, '>', $cache_path );
 	print $fh join( DELIMITER, @buf );

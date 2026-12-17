@@ -1057,9 +1057,17 @@ templates based on the filename parameter and modification date of the
 file.  Caching looks at the modification times of any files included using
 <% include %> tags, to see if it needs to reparse the templates.
 
-Cache files start with a version header.  If the bytecode format
-changes between releases, old cache files are rejected with an error
-and need to be rebuilt (remake => 1, or delete the cache files).
+With compiler => 'bytecode' the cache holds the parsed instruction list.
+With compiler => 'perl' it holds generated Perl source (a complete
+package with a run sub).  The format is detected from the file header,
+so switching compilers rebuilds the cache.
+
+Cache files start with a version header (CACHE_VERSION is 3).  Old
+cache files are rejected and need to be rebuilt (remake => 1, or
+delete the cache files).
+
+Compiled cache files are executable Perl.  The cache directory must be
+writable only by the application.
 
 =item cache_dir
 

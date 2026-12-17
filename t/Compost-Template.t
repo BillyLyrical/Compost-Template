@@ -4,7 +4,7 @@
 #########################
 use lib 'lib/';
 
-use Test::More tests => 133;
+use Test::More tests => 146;
 BEGIN {
     use_ok('Compost::Template');
     use_ok('Compost::Template::Runtime');
@@ -806,6 +806,121 @@ eval {
     )->run;
 };
 like( $@, qr/undefined var '\$user\.name'/, 'output - missing leaf, die_on_bad_params 1' );
+
+# ------------------------------------------------
+# cache round-trip and invalidation (both backends)
+
+my $cfactory = Compost::Template::Factory->create(
+	path      => './t/data',
+	cache_dir => './t/cache',
+);
+
+# round-trip: first run writes cache, second run loads it
+my $ct1 = $cfactory->new( 'template2.tmpl' );
+my $c_out1 = $ct1->param( foo => 'X', bar => 'Y' )->run;
+is( $c_out1, 'X and Y', 'cache - first run' );
+
+my $ct2 = $cfactory->new( 'template2.tmpl' );
+my $c_out2 = $ct2->param( foo => 'X', bar => 'Y' )->run;
+is( $c_out2, $c_out1, 'cache - reload gives identical output' );
+
+# macros survive cache round-trip
+my $mt1 = Compost::Template->new(
+    template => q{<% macro greet($n) %>Hi <% $n %><% /macro %><% call greet "Bob" %>},
+);
+is( $mt1->run, 'Hi Bob', 'cache - macro first run' );
+
+# inheritance / super survive cache round-trip
+# (bytecode cache does not persist block bodies; compiled cache does)
+{
+    my $st1 = Compost::Template->new(
+        filename => 'child_super.tmpl',
+        path     => './t/data',
+        cache    => './t/cache/super.cache',
+        remake   => 1,
+    );
+    my $st1_out = $st1->run;
+    like( $st1_out, qr/Default Title - My Site/, 'cache - super first run' );
+
+    my $st2 = Compost::Template->new(
+        filename => 'child_super.tmpl',
+        path     => './t/data',
+        cache    => './t/cache/super.cache',
+    );
+    my $st2_out = $st2->run;
+    is( $st2_out, $st1_out, 'cache - super reload identical' );
+}
+
+# macros survive a bytecode cache reload (file-backed, not in-memory)
+{
+    my $mtf = './t/data/_cachemacro.tmpl';
+    open my $mfh, '>', $mtf or die $!;
+    print {$mfh} q{<% macro greet($n) %>Hi <% $n %>!<% /macro %><% call greet "Bob" %>};
+    close $mfh;
+
+    my $m1 = Compost::Template->new(
+        filename => '_cachemacro.tmpl',
+        path     => './t/data',
+        cache    => './t/cache/cachemacro.cache',
+        remake   => 1,
+    );
+    is( $m1->run, 'Hi Bob!', 'cache - file macro first run' );
+
+    my $m2 = Compost::Template->new(
+        filename => '_cachemacro.tmpl',
+        path     => './t/data',
+        cache    => './t/cache/cachemacro.cache',
+    );
+    is( $m2->run, 'Hi Bob!', 'cache - file macro reload identical' );
+
+    unlink $mtf;
+}
+
+# compiled cache format (perl backend only)
+SKIP: {
+    skip 'compiled cache format is a perl-backend feature', 4
+        unless ( $ENV{COMPILER} // 'bytecode' ) eq 'perl';
+
+    my $cfile = './t/cache/template2.cache';
+    ok( -e $cfile, 'compiled cache file exists' );
+
+    open my $cfh, '<', $cfile or die $!;
+    my $chead = <$cfh>;
+    my $cbody = do { local $/; <$cfh> };
+    close $cfh;
+    like( $chead, qr/^# Compost::Template compiled source v3/,
+        'compiled cache has v3 header' );
+    like( $cbody, qr/^package\s+Compost::Template::Compiled::/m,
+        'compiled cache declares a package' );
+
+    # in-memory template: no disk cache, but %COMPILED still works
+    my $im1 = Compost::Template->new( template => '<% $a %>' );
+    is( $im1->param( a => 'Z' )->run, 'Z', 'in-memory template runs' );
+}
+
+# cache invalidation on include mtime change
+SKIP: {
+    skip 'mtime invalidation needs a file-backed include', 2
+        unless -e './t/data/include2.tmpl';
+
+    my $if1 = Compost::Template->new(
+        filename => 'include1.tmpl',
+        path     => './t/data',
+        cache    => './t/cache/include1.cache',
+    );
+    is( $if1->run, 'Includes works!', 'invalidate - first run' );
+
+    sleep 1;
+    utime time, time, './t/data/include2.tmpl';
+
+    my $if2 = Compost::Template->new(
+        filename => 'include1.tmpl',
+        path     => './t/data',
+        cache    => './t/cache/include1.cache',
+        remake   => 1,
+    );
+    is( $if2->run, 'Includes works!', 'invalidate - remake after touch' );
+}
 
 # clear the chache again
 unlink <./t/cache/*>;

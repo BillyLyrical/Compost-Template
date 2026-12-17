@@ -42,9 +42,11 @@ sub generate {
 	push @{ $st->{code} }, 'our %MACROS;';
 	push @{ $st->{code} }, 'our %BLOCKS;';
 	push @{ $st->{code} }, 'our %PARENT_BLOCKS;';
+	push @{ $st->{code} }, 'our %META;';
 	push @{ $st->{code} }, 'our $SUPER_BODY;';
 	push @{ $st->{code} }, '';
 
+	_emit_meta( $st, $t );
 	_emit_sub( $st, 'run', $st->{stack}, 'sub run' );
 
 	my $macros = $t->{_MACROS} || {};
@@ -86,6 +88,42 @@ sub compile {
 		die "Compost::Template::CodeGen failed ($err) - source written to $path\n";
 	}
 	return $pkg;
+}
+
+# -------------------------
+# emit %META for cache invalidation
+sub _emit_meta {
+	my ( $st, $t ) = @_;
+
+	my $filename = $t->{CONFIG}{filename} // '';
+	my @includes = @{ $t->{_INCLUDE_FILES} || [] };
+	my $config   = $t->{CONFIG} || {};
+
+	my $code = $st->{code};
+	push @$code, '%META = (';
+	push @$code, '    filename => ' . _q($filename) . ',';
+	push @$code, '    includes => [ ' . join( ', ', map { _q($_) } @includes ) . ' ],';
+	push @$code, '    config   => {';
+	for my $k ( sort keys %$config ) {
+		next if $k eq 'State';   # runtime state, not config
+		my $v = $config->{$k};
+		if ( not defined $v ) {
+			push @$code, '        ' . _q($k) . ' => undef,';
+		}
+		elsif ( ref $v eq 'ARRAY' ) {
+			push @$code, '        ' . _q($k) . ' => [ ' . join( ', ', map { _q($_) } @$v ) . ' ],';
+		}
+		elsif ( ref $v ) {
+			# skip complex refs (shouldn't happen in CONFIG)
+			next;
+		}
+		else {
+			push @$code, '        ' . _q($k) . ' => ' . _q($v) . ',';
+		}
+	}
+	push @$code, '    },';
+	push @$code, ');';
+	push @$code, '';
 }
 
 # ====================================================
