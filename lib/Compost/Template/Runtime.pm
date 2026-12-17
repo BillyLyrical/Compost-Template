@@ -741,4 +741,213 @@ sub _do_test {
 	return &{ $testmap[$test] }( $s, \@args );
 }
 
+# ====================================================
+# _gen_* helpers - called from generated Perl (CodeGen.pm).
+# Each builds a synthetic interpreter state so the bytecode
+# ops themselves stay the single source of semantics.
+
+# -------------------------
+sub _gen_state {
+	my ( $self, $pa, $scope_stack, $db ) = @_;
+
+	return {
+		self        => $self,
+		arg         => [ $db ],
+		pa          => $pa,
+		global      => $self->{_PARAMS},
+		scope_stack => defined $scope_stack ? $scope_stack : [],
+	};
+}
+
+# -------------------------
+# ' at file:line\n' - same shape as _linenum
+sub _gen_loc {
+	my ( $self, $db ) = @_;
+
+	return _linenum( { self => $self }, $db );
+}
+
+# -------------------------
+# OP_VAR - returns '' when the var is missing and the policy is shrug
+sub _gen_var {
+	my ( $self, $pa, $scope_stack, $db, @payload ) = @_;
+
+	my $s = _gen_state( $self, $pa, $scope_stack, $db );
+	$s->{arg}    = [ $db, OP_VAR, 0, @payload ];
+	my $buf      = [];
+	$s->{output} = $buf;
+	_opVar( $s );
+	return join( '', @$buf );
+}
+
+# -------------------------
+sub _gen_printf {
+	my ( $self, $pa, $scope_stack, $db, @payload ) = @_;
+
+	my $s = _gen_state( $self, $pa, $scope_stack, $db );
+	$s->{arg}    = [ $db, OP_PRINTF, 0, @payload ];
+	my $buf      = [];
+	$s->{output} = $buf;
+	_opPrintf( $s );
+	return join( '', @$buf );
+}
+
+# -------------------------
+# OP_CALL. $macros is name => sub ($self, $argv, $scope_stack) -> string.
+# Macro params are bound inside each macro sub; $argv is the raw arg list.
+sub _gen_call {
+	my ( $self, $pa, $scope_stack, $db, $macros, @payload ) = @_;
+
+	my $s = _gen_state( $self, $pa, $scope_stack, $db );
+	my $callname = _get_var( $s, $payload[0] );
+
+	if ( exists $macros->{$callname} ) {
+		my @vals;
+		my $global = 0;
+		for my $raw ( @payload[ 1 .. $#payload ] ) {
+			$raw =~ $RE_GLOBAL_OPT and $global = 1 and next;
+			if ( $raw =~ m/^\$/ ) {
+				push @vals, _get_var( $s, $raw, $global );
+			}
+			else {
+				my $val = $raw;
+				$val =~ s/^['"]|['"]$//g;
+				push @vals, $val;
+			}
+			$global = 0;
+		}
+		return $macros->{$callname}->( $self, \@vals, [] );
+	}
+
+	die "Unknown Call '$callname' " . _gen_loc( $self, $db )
+	 unless ( exists $self->{_CALLS}{$callname} );
+
+	die "Call '$callname' is not a coderef " . _gen_loc( $self, $db )
+	 unless ( ref $self->{_CALLS}{$callname} eq 'CODE' );
+
+	my @args;
+	my $global = 0;
+	for my $raw ( @payload[ 1 .. $#payload ] ) {
+		$raw =~ $RE_GLOBAL_OPT and $global = 1 and next;
+		push @args,
+		 ( $raw =~ m/^\$/ )? _get_var( $s, $raw, $global ) : $raw;
+		$global = 0;
+	}
+	return &{ $self->{_CALLS}{$callname} }( @args );
+}
+
+# -------------------------
+# if / unless / when tests. @test is the TEST_* payload from the bytecode.
+sub _gen_test {
+	my ( $self, $pa, $scope_stack, $db, @test ) = @_;
+
+	my $s = _gen_state( $self, $pa, $scope_stack, $db );
+	$s->{arg} = [ $db, 0, 0, 0, @test ];
+	return _do_test( $s ) ? 1 : 0;
+}
+
+# -------------------------
+# loop/random list lookup - dies if not an ARRAY ref
+sub _gen_loop_list {
+	my ( $self, $pa, $scope_stack, $db, $name, $global ) = @_;
+
+	my $s = _gen_state( $self, $pa, $scope_stack, $db );
+	$s->{arg} = [ $db, OP_STARTBLOCK, 0, BLOCK_LOOP, $name ];
+	push @{ $s->{arg} }, GLOBAL_VAR if $global;
+	return _get_loop_list( $s );
+}
+
+# -------------------------
+# random item - wraps and sets magic vars, dies on empty list
+sub _gen_random_item {
+	my ( $self, $pa, $scope_stack, $db, $name, $global ) = @_;
+
+	my $s    = _gen_state( $self, $pa, $scope_stack, $db );
+	my $list = _gen_loop_list( $self, $pa, $scope_stack, $db, $name, $global );
+
+	die "Empty list for random " . _gen_loc( $self, $db )
+	 unless @$list;
+
+	my $index = int( rand( scalar @$list ) );
+	my $item  = _wrap_anon_item( $list->[$index] );
+	_set_loop_vars( $item, $index, scalar @$list );
+	return $item;
+}
+
+# -------------------------
+# map target - dies if not a HASH ref
+sub _gen_map_target {
+	my ( $self, $pa, $scope_stack, $db, $name, $global ) = @_;
+
+	my $s   = _gen_state( $self, $pa, $scope_stack, $db );
+	my $var = _get_var( $s, $name, $global ? 1 : 0 );
+
+	die "$name is not a HASH ref (use loop for arrays) " . _gen_loc( $self, $db )
+	 if ( not ref $var or ref $var ne 'HASH' );
+	return $var;
+}
+
+# -------------------------
+sub _gen_format {
+	my ( $self, $db, $text, $format, @args ) = @_;
+
+	require Compost::Template::Format;
+	die "'$format' is not an known format " . _gen_loc( $self, $db )
+	 unless ( Compost::Template::Format->isKnown( $format ) );
+	return Compost::Template::Format->format( $text, $format, @args );
+}
+
+# -------------------------
+# state block match - $val is the stringified regex from _make_match
+sub _gen_state_match {
+	my ( $self, $key, $val ) = @_;
+
+	return 0 unless ( exists $self->{CONFIG}{State}{$key} );
+
+	my $state = $self->{CONFIG}{State}{$key};
+	my $match = ( $val =~ s/^\!// ) ? 0 : 1;
+	my $test  = ( $state =~ m/^$val$/ ) ? 1 : 0;
+	return ( $match == $test ) ? 1 : 0;
+}
+
+# -------------------------
+sub _gen_dice {
+	my ( $expr ) = @_;
+
+	# letter dice: Nd[ABHXxa] - concatenate results
+	if ( $expr =~ /^(\d+)d([ABHXxa])$/ ) {
+		my ( $count, $type ) = ( $1, $2 );
+		my $result = '';
+		for ( 1 .. $count ) {
+			if ( $type eq 'B' ) {
+				$result .= int( rand(2) );
+			}
+			elsif ( $type eq 'X' ) {
+				$result .= sprintf( '%X', int( rand(16) ) );
+			}
+			elsif ( $type eq 'x' ) {
+				$result .= sprintf( '%x', int( rand(16) ) );
+			}
+			elsif ( $type eq 'A' ) {
+				$result .= chr( 65 + int( rand(26) ) );
+			}
+			elsif ( $type eq 'a' ) {
+				$result .= chr( 97 + int( rand(26) ) );
+			}
+		}
+		return $result;
+	}
+
+	# numeric dice: NdS+/-M - sum results
+	my ($count, $sides, $mod) = $expr =~ /^(\d+)d(\d+)([+-]\d+)?$/;
+	$mod //= 0;
+
+	my $total = 0;
+	for ( 1 .. $count ) {
+		$total += int( rand($sides) ) + 1;
+	}
+	$total += $mod;
+	return $total;
+}
+
 1;

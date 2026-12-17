@@ -1,8 +1,13 @@
 # CompilePlan: compile Compost templates to Perl closures
 
-Design plan for replacing the bytecode interpreter with generated Perl
-subroutines, in the style of Template Toolkit 2 (`Template::Directive`
+Design plan for compiling templates to generated Perl subroutines, in
+the style of Template Toolkit 2 (`Template::Directive`
 + `Template::Document` + `Template::Provider`, in `~/ref/Template2/`).
+
+The compiled backend runs **in parallel** with the bytecode
+interpreter, not as a drop-in replacement. Both stay available behind
+`compiler => 'perl' | 'bytecode'`. The bytecode engine is dropped only
+if compiled templates prove superior (phase 6 is conditional).
 
 Status: design only. No code has been written yet.
 
@@ -382,9 +387,10 @@ small `_gen_*` surface used only by generated code:
 | `_gen_dice` | dice rolls |
 | `_gen_state_match` | state block matching (keeps `_make_match` semantics) |
 
-The interpreter (`_process_commands`, `@opmap`, `_block*`) remains in
-place during migration behind `compiler => 'bytecode'` and is deleted
-once codegen is the default and stable.
+The interpreter (`_process_commands`, `@opmap`, `_block*`) stays in
+place as a supported parallel backend behind `compiler => 'bytecode'`.
+It is removed only if compiled templates prove superior (phase 6,
+conditional).
 
 Escape/format work stays in `Misc.pm` and `Format.pm` unchanged.
 
@@ -423,7 +429,8 @@ Minimal and additive:
 
 - New constructor option `compiler`:
   - `'perl'` (default, once stable) — codegen path
-  - `'bytecode'` — existing interpreter (fallback during migration)
+  - `'bytecode'` — existing interpreter, kept in parallel as a
+    supported backend (not a deprecated fallback)
 - No change to `param`, `run`, `reply`, `set_call`, `set_state`,
   `match`, `Factory`.
 - `CACHE_VERSION` 3 documented in README/POD/ENGINE.txt.
@@ -440,8 +447,8 @@ Each phase lands with the full test suite green and the parity gates
 | 2 | Disk cache (`.pm` + `require`) and in-memory `%COMPILED`; version bump to 3 |
 | 3 | Fast paths in Engine order: (a) scalar-`$_` children loop with no wrapper, (b) inline simple local lookups + literal `.=` tail, (c) loop lexicals for magic vars, (d) skip `_wrap_anon_item` copy when unused |
 | 4 | Error parity: `#line` directives, failed-source dump, test asserts on messages |
-| 5 | Make `compiler => 'perl'` the default; keep `'bytecode'` |
-| 6 | Remove the interpreter (`_process_commands`, `@opmap`, `_block*`) once no caller remains; shrink `Runtime.pm` to helpers |
+| 5 | Make `compiler => 'perl'` the default; keep `'bytecode'` as a parallel backend |
+| 6 (conditional) | Remove the interpreter (`_process_commands`, `@opmap`, `_block*`) **only if** compiled templates prove superior (Phase 0 numbers + Engine rollout); otherwise both backends stay |
 | 7 (optional) | Re-benchmark; only if helpers dominate profiles, consider an optional XS accelerator like `Template::Stash::XS` (unlikely for the Engine's tiny-template workload) |
 
 ### 13.1 Engine-shaped Phase 0
@@ -498,9 +505,11 @@ release blocker, not a warning.
 | `allow_dump` | `dump` banned at parse time when `allow_dump => 0`; other filters unaffected |
 | Output join | Final output is one string; no trailing-newline or buffer artifacts |
 
-Engine rollout: keep `compiler => 'bytecode'` available through at least
-one Engine release; flip the default only after Phase 0 numbers and
-these gates pass under both backends.
+Engine rollout: the two backends run in parallel. Keep
+`compiler => 'bytecode'` available through at least one Engine release
+as a supported option; flip the default only after Phase 0 numbers and
+these gates pass under both backends. Drop the bytecode engine only if
+compiled templates prove superior in practice.
 
 ## 15. Performance notes
 
@@ -545,7 +554,7 @@ Phase 0 must record numbers before we claim anything.
 2. **Default flip timing** — switch the default to `compiler => 'perl'`
    at phase 5 in the same release as the cache bump, or one release
    later? Recommendation: same release as `CACHE_VERSION` 3, with
-   `'bytecode'` still available.
+   `'bytecode'` still available as a parallel backend.
 3. **Failed-source dump location** — beside the cache file, or in
    `File::Spec->tmpdir`? Recommendation: beside the cache file.
 
@@ -554,7 +563,7 @@ Phase 0 must record numbers before we claim anything.
 | File | Change |
 |---|---|
 | `lib/Compost/Template/CodeGen.pm` | **new** — bytecode to Perl source |
-| `lib/Compost/Template/Runtime.pm` | add `_gen_*` helpers; later delete interpreter |
+| `lib/Compost/Template/Runtime.pm` | add `_gen_*` helpers; interpreter stays until/unless phase 6 |
 | `lib/Compost/Template.pm` | load/cache compiled subs; `compiler` option; `run` dispatch |
 | `lib/Compost/Template/Constants.pm` | `CACHE_VERSION` 3 |
 | `lib/Compost/Template/Parser.pm` | unchanged (bytecode still emitted) |

@@ -6,3 +6,4 @@ MYMETA.json
 MYMETA.yml
 *.o
 *.bs
+_tmp/

@@ -26,6 +26,10 @@ my $RE_INCLUDE_GUARD = qr/^#/;
 sub new {
 	my ( $class, %opt ) = @_;
 
+	my $compiler = $opt{compiler} // $ENV{COMPILER} // 'bytecode';
+	die "Invalid compiler '$compiler' (expected 'perl' or 'bytecode')"
+	 unless ( $compiler eq 'perl' or $compiler eq 'bytecode' );
+
 	my $self = bless( { CONFIG => {
 		filename            => '',
 		max_depth           => 10,
@@ -35,8 +39,10 @@ sub new {
 		allow_relative_path => 1,
 		no_includes         => 0,
 		allow_dump          => 1,
+		compiler            => $compiler,
 	} }, ref $class || $class );
 	map { $self->{CONFIG}{$_} = $opt{$_} } keys %opt;
+	$self->{CONFIG}{compiler} = $compiler;
 
 	# pull in the factory's params
 	if ( defined $opt{params} ) {
@@ -79,6 +85,7 @@ sub new {
 
 		my $s = _read_cache( $self->{CONFIG}{cache});
 		$s->{_PARAMS} = $self->{_PARAMS};
+		$s->{CONFIG}{compiler} = $self->{CONFIG}{compiler};
 
 		my $mtime = ( stat( $s->{CONFIG}{cache} ) )[9];
 		for my $f ( @{ $s->{_INCLUDE_FILES} } ) {
@@ -95,7 +102,10 @@ sub new {
 		}
 
 		# we got a cached parse tree
-		return $s if $usecache;
+		if ( $usecache ) {
+			$s->_compile_perl if $s->{CONFIG}{compiler} eq 'perl';
+			return $s;
+		}
 	}
 
 	# parse tokens - reduce template to a list of commands
@@ -115,6 +125,9 @@ sub new {
 	# cache template
 	$self->_dump()
 	 if ( $self->{CONFIG}{cache} );
+
+	$self->_compile_perl
+	 if $self->{CONFIG}{compiler} eq 'perl';
 
 	return $self;
 }
@@ -143,6 +156,12 @@ sub param {
 # -------------------
 sub run {
 	my $s = shift;
+
+	if ( $s->{CONFIG}{compiler} eq 'perl' ) {
+		my $output = $s->{_RUN}->( $s, $s->{_PARAMS}, [] );
+		$s->{_PARAMS} = {};
+		return $output;
+	}
 
 	require Compost::Template::Runtime;
 	my $output = $s->_process_commands(
@@ -213,6 +232,17 @@ sub match {
 
 # ==============
 # private subs
+
+# -------------------
+sub _compile_perl {
+	my $s = shift;
+
+	require Compost::Template::Runtime;
+	require Compost::Template::CodeGen;
+	my $pkg = Compost::Template::CodeGen->compile( $s );
+	$s->{_RUN} = \&{"${pkg}::run"};
+	return $s;
+}
 
 # -------------------
 sub _read_cache {
