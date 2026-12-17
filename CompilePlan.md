@@ -17,11 +17,16 @@ Success looks like:
 - `Compost::Template->run` calls a compiled coderef, not
   `_process_commands`.
 - Identical output and error behaviour to the current engine
-  (all 108 tests pass unchanged).
+  (full `t/Compost-Template.t` suite passes unchanged under both
+  backends).
 - Compiled templates are cached in memory and on disk as Perl source.
 - Large speed-up on loop/variable-heavy templates (target: 3x or more
   versus current bytecode interpreter; TT2 saw a similar jump when it
   moved from parse-tree caching to Perl compilation).
+- Primary consumer is `../Compost-Engine` (PSGI widget framework):
+  many tiny widget templates, frequent htmx fragment re-renders,
+  `die_on_bad_params => 0`, `loop $children` over pre-rendered HTML
+  scalars. Benchmarks and fast paths target that shape first.
 
 ## 2. Background
 
@@ -262,8 +267,12 @@ Three tiers, applied per `OP_VAR`:
 
 Keep today's semantics, minus the cost:
 
-- `_gen_wrap_item` still flatten-copies a HASH item to
-  `{ %$item, __anon__ => $item }` (documented v0.5.3 behaviour: `$_` is
+- **Scalar items whose body only uses `$_`** (the Engine's
+  `loop $children` pattern) skip `_wrap_anon_item` entirely:
+  `$out .= $item` and no per-iteration hash. Highest-value Engine
+  fast path.
+- `_gen_wrap_item` flatten-copies a HASH item to
+  `{ %$item, __anon__ => $item }` (documented behaviour: `$_` is
   the original ref, bare keys work, magic vars do not pollute user data).
   Phase 3 may skip the copy when the body provably does not use `$_` or
   magic vars.
@@ -421,20 +430,45 @@ Minimal and additive:
 
 ## 13. Migration phases
 
-Each phase lands with the full test suite green.
+Each phase lands with the full test suite green and the parity gates
+(section 14) satisfied.
 
 | Phase | Deliverable |
 |---|---|
-| 0 | Benchmark harness (`bench/bench.pl`) + baseline numbers for bytecode vs TT2 on: var-heavy, loop-heavy, nested-block, and the Munrom bookmarks template |
+| 0 | Benchmark harness (`bench/bench.pl`) + **Engine-shaped** baselines (see 13.1): bytecode vs TT2 |
 | 1 | `Compost::Template::CodeGen` — bytecode to Perl source; `eval` and run under `compiler => 'perl'`; no caching yet |
 | 2 | Disk cache (`.pm` + `require`) and in-memory `%COMPILED`; version bump to 3 |
-| 3 | Fast path: inline simple local lookups, loop lexicals for magic vars, skip `_wrap_anon_item` copy when unused |
+| 3 | Fast paths in Engine order: (a) scalar-`$_` children loop with no wrapper, (b) inline simple local lookups + literal `.=` tail, (c) loop lexicals for magic vars, (d) skip `_wrap_anon_item` copy when unused |
 | 4 | Error parity: `#line` directives, failed-source dump, test asserts on messages |
 | 5 | Make `compiler => 'perl'` the default; keep `'bytecode'` |
 | 6 | Remove the interpreter (`_process_commands`, `@opmap`, `_block*`) once no caller remains; shrink `Runtime.pm` to helpers |
-| 7 (optional) | Re-benchmark; only if helpers dominate profiles, consider an optional XS accelerator like `Template::Stash::XS` |
+| 7 (optional) | Re-benchmark; only if helpers dominate profiles, consider an optional XS accelerator like `Template::Stash::XS` (unlikely for the Engine's tiny-template workload) |
 
-## 14. Testing
+### 13.1 Engine-shaped Phase 0
+
+`../Compost-Engine` is a PSGI widget framework: a page is a tree of
+small `.tmpl` widgets rendered bottom-up; htmx re-renders fragments.
+The Engine caches one `Compost::Template` object per widget
+(`Renderer::_get_template`), so `new()`/cache load is cold-path; the
+hot path is `param` + `run` on short templates.
+
+`bench/bench.pl` must measure (bytecode vs codegen vs TT2):
+
+1. **Widget tree** — Page→Header/Nav/Main→Card/Content/Footer shape:
+   mostly literals, a few vars, `loop $children` over pre-rendered
+   HTML strings, `loop $items` over small hashes (Nav).
+2. **Fragment re-render** — one leaf widget (`run` on a cached template
+   object) in a tight loop; the htmx path.
+3. **Scalar-children loop** — N items, body is only `<% $_ %>`; this
+   is the wrapper-cost benchmark.
+4. **Hash-rows loop** — small hash items with `$_`/bare keys (Nav, lists).
+5. **Nested if/var** — dotted-path tests (`if $user.name`) and simple
+   output with `die_on_bad_params => 0`.
+
+Record numbers in the PR/notes before claiming speed-up. Do not use
+Munrom/bookmarks as the primary target; it is not the Engine workload.
+
+## 14. Testing and parity gates
 
 - Run `t/Compost-Template.t` unchanged against both compilers during
   phases 1–5 (`COMPILER=bytecode|perl` env override is enough).
@@ -446,6 +480,27 @@ Each phase lands with the full test suite green.
   - inheritance/`super` output identical
   - literal escaping: templates containing `$`, `@`, `\`, quotes
 - Keep `podchecker` and `bin/compost-lint.pl` green.
+
+### 14.1 Parity gates (required before `compiler => 'perl'` default)
+
+These match `../Compost-Engine`'s render contract. A failing gate is a
+release blocker, not a warning.
+
+| Gate | Requirement |
+|---|---|
+| Missing params | `die_on_bad_params => 0` (Engine `Renderer.pm`) renders blank and continues; `=> 1` dies with `undefined var '$name'` |
+| Missing path | A missing key at **any** depth of `$a.b.c` is `undef` — never a mid-walk die (v0.6.1 semantics). `if`/`unless`/`when` treat it as false |
+| Dotted tests | `<% if $user.name %>`, `<% if $user.id = 3 %>`, `<% switch $user.role %>` behave exactly as bytecode |
+| Scalars in loop | `loop` over HTML strings with `<% $_ %>` output matches byte-for-byte |
+| Truthiness | `0` and `''` are false in tests; string compare (`eq`/`gt`/…) not numeric |
+| `$_` / `__anon__` | HASH loop items: `$_` is the original ref, bare keys work, magic vars stay off user data; `__anon__` reserved |
+| `map` | HASH-only context switch; arrays die with the `use loop for arrays` message |
+| `allow_dump` | `dump` banned at parse time when `allow_dump => 0`; other filters unaffected |
+| Output join | Final output is one string; no trailing-newline or buffer artifacts |
+
+Engine rollout: keep `compiler => 'bytecode'` available through at least
+one Engine release; flip the default only after Phase 0 numbers and
+these gates pass under both backends.
 
 ## 15. Performance notes
 
@@ -461,6 +516,11 @@ Codegen removes all five from the steady state. Expect the largest
 gains on templates that are mostly literals, variables, and loops —
 exactly the TT2 v1 (parse tree) to v2 (Perl compile) case.
 
+For `../Compost-Engine` the win is **many small renders**, not one hot
+loop: scalar-`$_` children (no wrapper), tight literal/`var` appends,
+and no per-block recursion. XS is a poor fit unless profiles say
+otherwise.
+
 Filters/formats stay hash-dispatched through `Format.pm`; they will
 bound speed-up on format-heavy templates until/unless special-cased.
 
@@ -470,7 +530,7 @@ Phase 0 must record numbers before we claim anything.
 
 | Risk | Mitigation |
 |---|---|
-| Subtle semantic drift (truthiness, string compare, undef, `0`) | lock behaviour with the existing 108 tests first; run both backends in CI until phase 6 |
+| Subtle semantic drift (truthiness, string compare, undef, `0`) | lock behaviour with the full test suite and the parity gates (14.1); run both backends until phase 6 |
 | Codegen emits invalid Perl | `eval` failure dumps source to a file; phase 4 tests compile every fixture |
 | Jump-structure recovery bugs (if/elsif, loops) | derive structure only from parser-emitted jump pairs; add fixtures for nested if/loop/switch/map |
 | Cache dir is executable Perl | document permissions; version header; refuse to load caches not matching `^# Compost::Template compiled source v3` |
